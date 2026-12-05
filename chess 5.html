@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Chess" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#121212" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>Chess</title>
+  <style>
+    :root {
+      --light: #f0d9b5;
+      --dark: #b58863;
+      --highlight: rgba(255, 255, 90, 0.7);
+      --possible: rgba(70, 180, 70, 0.65);
+      --check: rgba(255, 55, 55, 0.75);
+      --last: rgba(210, 195, 40, 0.5);
+      --bg: #121212;
+      --panel: #1e1e1e;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+      background: var(--bg); color: #eee;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+      padding: calc(8px + var(--safe-top)) 10px calc(10px + var(--safe-bottom));
+      padding-left: calc(10px + var(--safe-left)); padding-right: calc(10px + var(--safe-right));
+      user-select: none; -webkit-user-select: none; touch-action: manipulation;
+    }
+    h1 { font-size: 1.2rem; margin-bottom: 6px; letter-spacing: 0.03em; font-weight: 600; flex-shrink: 0; display: flex; align-items: center; gap: 6px; }
+    .status {
+      background: var(--panel); padding: 7px 14px; border-radius: 10px; margin-bottom: 10px;
+      font-size: 0.88rem; min-width: 200px; max-width: 92vw; text-align: center; flex-shrink: 0; line-height: 1.3;
+    }
+    .status.white-turn { border-left: 4px solid #f0f0f0; }
+    .status.black-turn { border-left: 4px solid #777; }
+    .status.check { background: #3d1818; }
+    .status.mate { background: #4a1212; font-weight: 700; }
+    .status.thinking { background: #1a2a3a; }
+    .board-wrap {
+      position: relative;
+      width: min(94vw, calc(100vh - 230px - var(--safe-top) - var(--safe-bottom)), 480px);
+      max-width: 100%; aspect-ratio: 1 / 1;
+      box-shadow: 0 6px 24px rgba(0,0,0,0.55); border-radius: 6px; overflow: hidden; flex-shrink: 0; touch-action: none;
+    }
+    .board { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; height: 100%; }
+    .square { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.1s; }
+    .square.light { background: var(--light); }
+    .square.dark  { background: var(--dark); }
+    .square.selected { background: var(--highlight) !important; }
+    .square.possible::after {
+      content: ""; position: absolute; width: 26%; height: 26%; border-radius: 50%; background: var(--possible); pointer-events: none;
+    }
+    .square.possible.has-piece::after {
+      width: 86%; height: 86%; border-radius: 5px; background: transparent; border: 3.5px solid var(--possible);
+    }
+    .square.last-move { background: var(--last) !important; }
+    .square.in-check  { background: var(--check) !important; }
+    .piece-svg { width: 92%; height: 92%; pointer-events: none; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,0.28)); }
+    .controls { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; justify-content: center; flex-shrink: 0; }
+    button {
+      background: #2f2f2f; color: #eee; border: none; padding: 11px 14px; border-radius: 10px;
+      font-size: 0.85rem; font-weight: 500; cursor: pointer; transition: background 0.15s, transform 0.1s;
+      min-height: 44px; -webkit-appearance: none; appearance: none;
+    }
+    button:active { transform: scale(0.96); background: #444; }
+    button.primary { background: #2a6b4e; }
+    button.primary:active { background: #348560; }
+    button:disabled { opacity: 0.45; pointer-events: none; }
+    .history {
+      margin-top: 12px; background: var(--panel); border-radius: 10px; padding: 9px 12px;
+      width: min(94vw, 480px); max-height: 80px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      font-size: 0.78rem; line-height: 1.45; color: #aaa; flex-shrink: 1;
+    }
+    .history strong { color: #ddd; }
+    .promotion {
+      position: absolute; inset: 0; background: rgba(0,0,0,0.85); display: none;
+      align-items: center; justify-content: center; z-index: 30; gap: 8px; border-radius: 6px;
+    }
+    .promotion.show { display: flex; }
+    .promotion button { width: 60px; height: 60px; padding: 6px; background: #2a2a2a; display: flex; align-items: center; justify-content: center; }
+    .promotion button svg { width: 90%; height: 90%; }
+    .coords { position: absolute; font-size: 9px; color: rgba(0,0,0,0.4); font-weight: 600; pointer-events: none; line-height: 1; }
+    .file-label { bottom: 2px; right: 3px; }
+    .rank-label { top: 2px; left: 3px; }
+    .mode-bar { display: flex; gap: 6px; margin-bottom: 8px; flex-shrink: 0; }
+    .mode-bar button { padding: 7px 12px; font-size: 0.78rem; min-height: 36px; border-radius: 8px; }
+    .mode-bar button.active { background: #3a6ea5; }
+    @media (orientation: landscape) and (max-height: 500px) {
+      body { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 6px; }
+      h1, .mode-bar { display: none; }
+      .status { order: 1; width: 100%; margin-bottom: 0; font-size: 0.82rem; padding: 5px 12px; }
+      .board-wrap { order: 2; width: min(68vh, 68vw, 340px); }
+      .controls { order: 3; margin-top: 0; flex-direction: column; }
+      .history { order: 4; max-height: 68vh; width: 130px; margin-top: 0; font-size: 0.72rem; }
+    }
+    @media (max-width: 360px) {
+      h1 { font-size: 1.05rem; }
+      .status { font-size: 0.8rem; padding: 6px 10px; }
+      button { padding: 10px 11px; font-size: 0.8rem; }
+    }
+  </style>
+</head>
+<body>
+  <h1>♟ Chess</h1>
+  <div class="mode-bar">
+    <button id="btn-mode-ai" class="active">対AI（白）</button>
+    <button id="btn-mode-2p">2人用</button>
+  </div>
+  <div id="status" class="status white-turn">白の番です</div>
+  <div class="board-wrap">
+    <div class="board" id="board"></div>
+    <div class="promotion" id="promotion"></div>
+  </div>
+  <div class="controls">
+    <button class="primary" id="btn-new">新規対局</button>
+    <button id="btn-undo">一手戻す</button>
+    <button id="btn-flip">盤面反転</button>
+  </div>
+  <div class="history" id="history">
+    <strong>棋譜</strong><br>
+    <span id="moves">まだ手がありません</span>
+  </div>
+
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <defs id="piece-defs">
+      <!-- White King -->
+      <g id="wK" fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/>
+        <path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#fff" stroke-linecap="butt" stroke-linejoin="miter"/>
+        <path d="M12.5 37c5.5 3.5 14.5 3.5 20 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#fff"/>
+        <path d="M12.5 30c5.5-3 14.5-3 20 0M12.5 33.5c5.5-3 14.5-3 20 0M12.5 37c5.5-3 14.5-3 20 0"/>
+      </g>
+      <!-- White Queen -->
+      <g id="wQ" fill="#fff" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM24.5 7.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM41 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM16 8.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM33 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0z"/>
+        <path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-13.5V25L7 14l2 12z" stroke-linecap="butt"/>
+        <path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/>
+        <path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none"/>
+      </g>
+      <!-- White Rook -->
+      <g id="wR" fill="#fff" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5" stroke-linecap="butt"/>
+        <path d="M34 14l-3 3H14l-3-3"/>
+        <path d="M31 17v12.5H14V17" stroke-linecap="butt" stroke-linejoin="miter"/>
+        <path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/>
+        <path d="M11 14h23" fill="none" stroke-linejoin="miter"/>
+      </g>
+      <!-- White Bishop -->
+      <g id="wB" fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <g fill="#fff" stroke-linecap="butt">
+          <path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/>
+          <path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/>
+          <path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/>
+        </g>
+        <path d="M17.5 26h10M15 30h15M22.5 15.5v5M20 18h5" stroke-linejoin="miter"/>
+      </g>
+      <!-- White Knight -->
+      <g id="wN" fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#fff"/>
+        <path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#fff"/>
+        <path d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0zM14.933 15.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#000" stroke="#000"/>
+      </g>
+      <!-- White Pawn -->
+      <g id="wP" fill="#fff" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03C15.41 27.09 11 31.58 11 39.5H34c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z"/>
+      </g>
+
+      <!-- Black King -->
+      <g id="bK" fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22.5 11.63V6" stroke-linejoin="miter"/>
+        <path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#000" stroke-linecap="butt" stroke-linejoin="miter"/>
+        <path d="M12.5 37c5.5 3.5 14.5 3.5 20 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#000"/>
+        <path d="M20 8h5" stroke-linejoin="miter"/>
+        <path d="M12.5 30c5.5-3 14.5-3 20 0M12.5 33.5c5.5-3 14.5-3 20 0M12.5 37c5.5-3 14.5-3 20 0" stroke="#fff"/>
+      </g>
+      <!-- Black Queen -->
+      <g id="bQ" fill="#000" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <g fill="#000" stroke="none">
+          <circle cx="6" cy="12" r="2.75"/>
+          <circle cx="14" cy="9" r="2.75"/>
+          <circle cx="22.5" cy="8" r="2.75"/>
+          <circle cx="31" cy="9" r="2.75"/>
+          <circle cx="39" cy="12" r="2.75"/>
+        </g>
+        <path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-17.5-3 17.5-5.2-13.6L14 25 6.5 13.5 9 26z" stroke-linecap="butt"/>
+        <path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/>
+        <path d="M11 38.5a35 35 1 0 0 23 0" fill="none" stroke="#000"/>
+        <path d="M11 29a35 35 1 0 1 23 0M12.5 31.5h20M11.5 34.5a35 35 1 0 0 22 0M10.5 37.5a35 35 1 0 0 24 0" fill="none" stroke="#fff"/>
+      </g>
+      <!-- Black Rook -->
+      <g id="bR" fill="#000" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 39h27v-3H9v3zM12.5 32l1.5-2.5h17l1.5 2.5H12.5zM12 36v-4h21v4H12z" stroke-linecap="butt"/>
+        <path d="M14 29.5v-13h17v13H14z" stroke-linecap="butt" stroke-linejoin="miter"/>
+        <path d="M14 16.5L11 14h23l-3 2.5H14zM11 14V9h4v2h5V9h5v2h5V9h4v5H11z" stroke-linecap="butt"/>
+        <path d="M12 35.5h21M13 31.5h19M14 29.5h17M14 16.5h17M11 14h23" fill="none" stroke="#fff" stroke-width="1" stroke-linejoin="miter"/>
+      </g>
+      <!-- Black Bishop -->
+      <g id="bB" fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <g fill="#000" stroke-linecap="butt">
+          <path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/>
+          <path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/>
+          <path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/>
+        </g>
+        <path d="M17.5 26h10M15 30h15M22.5 15.5v5M20 18h5" stroke="#fff" stroke-linejoin="miter"/>
+      </g>
+      <!-- Black Knight -->
+      <g id="bN" fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#000"/>
+        <path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#000"/>
+        <path d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0zM14.933 15.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#fff" stroke="#fff"/>
+        <path d="M24.55 10.4l-.45 1.45.5.15c3.15 1 5.65 2.49 7.9 6.75S37.5 29.9 35.55 34.1l-.15.5 1.45.4.15-.5c2.05-4.5 1.55-12.75-1.3-18.15-2.85-5.45-5.85-7.45-9.2-8.55l-.5-.15z" fill="#fff" stroke="none"/>
+      </g>
+      <!-- Black Pawn -->
+      <g id="bP" fill="#000" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03C15.41 27.09 11 31.58 11 39.5H34c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z"/>
+      </g>
+    </defs>
+  </svg>
+
+  <script>
+    function pieceSVG(code) {
+      const id = (code === code.toUpperCase() ? 'w' : 'b') + code.toUpperCase();
+      return '<svg class="piece-svg" viewBox="0 0 45 45"><use href="#' + id + '"/></svg>';
+    }
+
+    const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const PIECE_VAL = { P:100, N:320, B:330, R:500, Q:900, K:20000 };
+
+    class Chess {
+      constructor() { this.reset(); }
+
+      reset() {
+        this.board = this.fenToBoard(START_FEN);
+        this.turn = 'w';
+        this.castling = { K: true, Q: true, k: true, q: true };
+        this.enPassant = null;
+        this.halfmove = 0;
+        this.fullmove = 1;
+        this.history = [];
+        this.selected = null;
+        this.possible = [];
+        this.lastMove = null;
+        this.gameOver = false;
+        this.winner = null;
+      }
+
+      fenToBoard(fen) {
+        const rows = fen.split(' ')[0].split('/');
+        const board = Array(8).fill(null).map(() => Array(8).fill(null));
+        for (let r = 0; r < 8; r++) {
+          let c = 0;
+          for (const ch of rows[r]) {
+            if (/\d/.test(ch)) c += parseInt(ch);
+            else { board[r][c] = ch; c++; }
+          }
+        }
+        return board;
+      }
+
+      isWhite(p) { return p && p === p.toUpperCase(); }
+      isBlack(p) { return p && p === p.toLowerCase(); }
+      sameColor(a, b) { if (!a || !b) return false; return this.isWhite(a) === this.isWhite(b); }
+      inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+
+      genMoves(r, c, board = this.board) {
+        const p = board[r][c];
+        if (!p) return [];
+        const moves = [];
+        const white = this.isWhite(p);
+        const dir = white ? -1 : 1;
+        const type = p.toUpperCase();
+
+        const add = (tr, tc, captureOnly = false, quietOnly = false) => {
+          if (!this.inBounds(tr, tc)) return false;
+          const target = board[tr][tc];
+          if (target) {
+            if (!this.sameColor(p, target) && !quietOnly) moves.push([tr, tc]);
+            return false;
+          }
+          if (!captureOnly) moves.push([tr, tc]);
+          return true;
+        };
+
+        if (type === 'P') {
+          if (add(r + dir, c, false, true)) {
+            const startRank = white ? 6 : 1;
+            if (r === startRank) add(r + 2 * dir, c, false, true);
+          }
+          for (const dc of [-1, 1]) {
+            const tr = r + dir, tc = c + dc;
+            if (!this.inBounds(tr, tc)) continue;
+            const target = board[tr][tc];
+            if (target && !this.sameColor(p, target)) moves.push([tr, tc]);
+            if (this.enPassant && this.enPassant[0] === tr && this.enPassant[1] === tc) moves.push([tr, tc]);
+          }
+        } else if (type === 'N') {
+          for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) add(r + dr, c + dc);
+        } else if (type === 'B' || type === 'Q') {
+          for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+            for (let i = 1; i < 8; i++) if (!add(r + dr * i, c + dc * i)) break;
+          }
+        }
+        if (type === 'R' || type === 'Q') {
+          for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+            for (let i = 1; i < 8; i++) if (!add(r + dr * i, c + dc * i)) break;
+          }
+        } else if (type === 'K') {
+          for (const [dr, dc] of [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]]) add(r + dr, c + dc);
+          if (white && r === 7 && c === 4) {
+            if (this.castling.K && !board[7][5] && !board[7][6] && board[7][7] === 'R' &&
+                !this.isAttacked(7, 4, false, board) && !this.isAttacked(7, 5, false, board) && !this.isAttacked(7, 6, false, board)) moves.push([7, 6]);
+            if (this.castling.Q && !board[7][3] && !board[7][2] && !board[7][1] && board[7][0] === 'R' &&
+                !this.isAttacked(7, 4, false, board) && !this.isAttacked(7, 3, false, board) && !this.isAttacked(7, 2, false, board)) moves.push([7, 2]);
+          }
+          if (!white && r === 0 && c === 4) {
+            if (this.castling.k && !board[0][5] && !board[0][6] && board[0][7] === 'r' &&
+                !this.isAttacked(0, 4, true, board) && !this.isAttacked(0, 5, true, board) && !this.isAttacked(0, 6, true, board)) moves.push([0, 6]);
+            if (this.castling.q && !board[0][3] && !board[0][2] && !board[0][1] && board[0][0] === 'r' &&
+                !this.isAttacked(0, 4, true, board) && !this.isAttacked(0, 3, true, board) && !this.isAttacked(0, 2, true, board)) moves.push([0, 2]);
+          }
+        }
+        return moves;
+      }
+
+      isAttacked(r, c, byWhite, board = this.board) {
+        const enemy = byWhite ? (p) => this.isWhite(p) : (p) => this.isBlack(p);
+        const pdir = byWhite ? 1 : -1;
+        for (const dc of [-1, 1]) {
+          const pr = r + pdir, pc = c + dc;
+          if (this.inBounds(pr, pc) && board[pr][pc] && enemy(board[pr][pc]) && board[pr][pc].toUpperCase() === 'P') return true;
+        }
+        for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+          const nr = r + dr, nc = c + dc;
+          if (this.inBounds(nr, nc) && board[nr][nc] && enemy(board[nr][nc]) && board[nr][nc].toUpperCase() === 'N') return true;
+        }
+        for (const [dr, dc] of [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]]) {
+          const nr = r + dr, nc = c + dc;
+          if (this.inBounds(nr, nc) && board[nr][nc] && enemy(board[nr][nc]) && board[nr][nc].toUpperCase() === 'K') return true;
+        }
+        const rays = {
+          B: [[-1,-1],[-1,1],[1,-1],[1,1]],
+          R: [[-1,0],[1,0],[0,-1],[0,1]],
+          Q: [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]]
+        };
+        for (const [type, dirs] of Object.entries(rays)) {
+          for (const [dr, dc] of dirs) {
+            for (let i = 1; i < 8; i++) {
+              const nr = r + dr * i, nc = c + dc * i;
+              if (!this.inBounds(nr, nc)) break;
+              const piece = board[nr][nc];
+              if (piece) {
+                if (enemy(piece) && (piece.toUpperCase() === type || piece.toUpperCase() === 'Q')) return true;
+                break;
+              }
+            }
+          }
+        }
+        return false;
+      }
+
+      findKing(white, board = this.board) {
+        const k = white ? 'K' : 'k';
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (board[r][c] === k) return [r, c];
+        return null;
+      }
+
+      isInCheck(white, board = this.board) {
+        const king = this.findKing(white, board);
+        if (!king) return false;
+        return this.isAttacked(king[0], king[1], !white, board);
+      }
+
+      legalMoves(r, c) {
+        const p = this.board[r][c];
+        if (!p) return [];
+        const white = this.isWhite(p);
+        if ((white && this.turn !== 'w') || (!white && this.turn !== 'b')) return [];
+        const raw = this.genMoves(r, c);
+        return raw.filter(([tr, tc]) => {
+          const copy = this.board.map(row => [...row]);
+          const isEP = p.toUpperCase() === 'P' && this.enPassant && tr === this.enPassant[0] && tc === this.enPassant[1];
+          if (isEP) copy[r][tc] = null;
+          copy[tr][tc] = copy[r][c];
+          copy[r][c] = null;
+          if (p.toUpperCase() === 'K' && Math.abs(tc - c) === 2) {
+            if (tc === 6) { copy[r][5] = copy[r][7]; copy[r][7] = null; }
+            else { copy[r][3] = copy[r][0]; copy[r][0] = null; }
+          }
+          return !this.isInCheck(white, copy);
+        });
+      }
+
+      allLegalMoves(white) {
+        const moves = [];
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+          const p = this.board[r][c];
+          if (p && this.isWhite(p) === white) {
+            for (const m of this.legalMoves(r, c)) moves.push({ from: [r, c], to: m });
+          }
+        }
+        return moves;
+      }
+
+      makeMove(fr, fc, tr, tc, promotion = null) {
+        if (this.gameOver) return false;
+        const legal = this.legalMoves(fr, fc);
+        if (!legal.some(([r, c]) => r === tr && c === tc)) return false;
+
+        const p = this.board[fr][fc];
+        const capture = this.board[tr][tc];
+        const white = this.isWhite(p);
+
+        this.history.push({
+          board: this.board.map(row => [...row]),
+          turn: this.turn,
+          castling: {...this.castling},
+          enPassant: this.enPassant ? [...this.enPassant] : null,
+          halfmove: this.halfmove,
+          fullmove: this.fullmove,
+          lastMove: this.lastMove ? [...this.lastMove] : null,
+          move: { fr, fc, tr, tc, p, capture, promotion }
+        });
+
+        if (p.toUpperCase() === 'P' && this.enPassant && tr === this.enPassant[0] && tc === this.enPassant[1]) {
+          this.board[fr][tc] = null;
+        }
+
+        this.board[tr][tc] = p;
+        this.board[fr][fc] = null;
+
+        if (p.toUpperCase() === 'P' && (tr === 0 || tr === 7)) {
+          const promo = promotion || (white ? 'Q' : 'q');
+          this.board[tr][tc] = white ? promo.toUpperCase() : promo.toLowerCase();
+        }
+
+        if (p.toUpperCase() === 'K' && Math.abs(tc - fc) === 2) {
+          if (tc === 6) { this.board[tr][5] = this.board[tr][7]; this.board[tr][7] = null; }
+          else { this.board[tr][3] = this.board[tr][0]; this.board[tr][0] = null; }
+        }
+
+        if (p === 'K') { this.castling.K = false; this.castling.Q = false; }
+        if (p === 'k') { this.castling.k = false; this.castling.q = false; }
+        if (p === 'R' && fr === 7 && fc === 0) this.castling.Q = false;
+        if (p === 'R' && fr === 7 && fc === 7) this.castling.K = false;
+        if (p === 'r' && fr === 0 && fc === 0) this.castling.q = false;
+        if (p === 'r' && fr === 0 && fc === 7) this.castling.k = false;
+        if (capture === 'R' && tr === 7 && tc === 0) this.castling.Q = false;
+        if (capture === 'R' && tr === 7 && tc === 7) this.castling.K = false;
+        if (capture === 'r' && tr === 0 && tc === 0) this.castling.q = false;
+        if (capture === 'r' && tr === 0 && tc === 7) this.castling.k = false;
+
+        this.enPassant = null;
+        if (p.toUpperCase() === 'P' && Math.abs(tr - fr) === 2) {
+          this.enPassant = [fr + (tr - fr) / 2, fc];
+        }
+
+        if (p.toUpperCase() === 'P' || capture) this.halfmove = 0;
+        else this.halfmove++;
+        if (!white) this.fullmove++;
+
+        this.turn = white ? 'b' : 'w';
+        this.lastMove = [fr, fc, tr, tc];
+        this.selected = null;
+        this.possible = [];
+
+        const nextWhite = this.turn === 'w';
+        const hasMoves = this.allLegalMoves(nextWhite).length > 0;
+        const inCheck = this.isInCheck(nextWhite);
+
+        if (!hasMoves) {
+          this.gameOver = true;
+          if (inCheck) this.winner = white ? '白' : '黒';
+          else this.winner = '引き分け';
+        }
+        return true;
+      }
+
+      undo() {
+        if (this.history.length === 0) return false;
+        const prev = this.history.pop();
+        this.board = prev.board;
+        this.turn = prev.turn;
+        this.castling = prev.castling;
+        this.enPassant = prev.enPassant;
+        this.halfmove = prev.halfmove;
+        this.fullmove = prev.fullmove;
+        this.lastMove = prev.lastMove;
+        this.gameOver = false;
+        this.winner = null;
+        this.selected = null;
+        this.possible = [];
+        return true;
+      }
+
+      evaluate() {
+        let score = 0;
+        const pst = {
+          P: [[0,0,0,0,0,0,0,0],[50,50,50,50,50,50,50,50],[10,10,20,30,30,20,10,10],[5,5,10,25,25,10,5,5],[0,0,0,20,20,0,0,0],[5,-5,-10,0,0,-10,-5,5],[5,10,10,-20,-20,10,10,5],[0,0,0,0,0,0,0,0]],
+          N: [[-50,-40,-30,-30,-30,-30,-40,-50],[-40,-20,0,0,0,0,-20,-40],[-30,0,10,15,15,10,0,-30],[-30,5,15,20,20,15,5,-30],[-30,0,15,20,20,15,0,-30],[-30,5,10,15,15,10,5,-30],[-40,-20,0,5,5,0,-20,-40],[-50,-40,-30,-30,-30,-30,-40,-50]],
+          B: [[-20,-10,-10,-10,-10,-10,-10,-20],[-10,0,0,0,0,0,0,-10],[-10,0,5,10,10,5,0,-10],[-10,5,5,10,10,5,5,-10],[-10,0,10,10,10,10,0,-10],[-10,10,10,10,10,10,10,-10],[-10,5,0,0,0,0,5,-10],[-20,-10,-10,-10,-10,-10,-10,-20]],
+          R: [[0,0,0,0,0,0,0,0],[5,10,10,10,10,10,10,5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[0,0,0,5,5,0,0,0]],
+          Q: [[-20,-10,-10,-5,-5,-10,-10,-20],[-10,0,0,0,0,0,0,-10],[-10,0,5,5,5,5,0,-10],[-5,0,5,5,5,5,0,-5],[0,0,5,5,5,5,0,-5],[-10,5,5,5,5,5,0,-10],[-10,0,5,0,0,0,0,-10],[-20,-10,-10,-5,-5,-10,-10,-20]],
+          K: [[-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],[-20,-30,-30,-40,-40,-30,-30,-20],[-10,-20,-20,-20,-20,-20,-20,-10],[20,20,0,0,0,0,20,20],[20,30,10,0,0,10,30,20]]
+        };
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = this.board[r][c];
+            if (!p) continue;
+            const type = p.toUpperCase();
+            const val = PIECE_VAL[type] || 0;
+            const table = pst[type];
+            const bonus = table ? (this.isWhite(p) ? table[r][c] : table[7-r][c]) : 0;
+            score += this.isWhite(p) ? (val + bonus) : -(val + bonus);
+          }
+        }
+        return score;
+      }
+
+      minimax(depth, alpha, beta, maximizing) {
+        if (depth === 0 || this.gameOver) return this.evaluate();
+        const white = this.turn === 'w';
+        const moves = this.allLegalMoves(white);
+        if (moves.length === 0) {
+          if (this.isInCheck(white)) return maximizing ? -99999 + (4 - depth) : 99999 - (4 - depth);
+          return 0;
+        }
+        moves.sort((a, b) => {
+          const ca = this.board[a.to[0]][a.to[1]] ? 1 : 0;
+          const cb = this.board[b.to[0]][b.to[1]] ? 1 : 0;
+          return cb - ca;
+        });
+        if (maximizing) {
+          let maxEval = -Infinity;
+          for (const m of moves) {
+            const promo = (this.board[m.from[0]][m.from[1]].toUpperCase() === 'P' && (m.to[0] === 0 || m.to[0] === 7)) ? 'q' : null;
+            const snap = this._snapshot();
+            this.makeMove(m.from[0], m.from[1], m.to[0], m.to[1], promo);
+            const ev = this.minimax(depth - 1, alpha, beta, false);
+            this._restore(snap);
+            maxEval = Math.max(maxEval, ev);
+            alpha = Math.max(alpha, ev);
+            if (beta <= alpha) break;
+          }
+          return maxEval;
+        } else {
+          let minEval = Infinity;
+          for (const m of moves) {
+            const promo = (this.board[m.from[0]][m.from[1]].toUpperCase() === 'P' && (m.to[0] === 0 || m.to[0] === 7)) ? 'q' : null;
+            const snap = this._snapshot();
+            this.makeMove(m.from[0], m.from[1], m.to[0], m.to[1], promo);
+            const ev = this.minimax(depth - 1, alpha, beta, true);
+            this._restore(snap);
+            minEval = Math.min(minEval, ev);
+            beta = Math.min(beta, ev);
+            if (beta <= alpha) break;
+          }
+          return minEval;
+        }
+      }
+
+      _snapshot() {
+        return {
+          board: this.board.map(r => [...r]),
+          turn: this.turn,
+          castling: {...this.castling},
+          enPassant: this.enPassant ? [...this.enPassant] : null,
+          halfmove: this.halfmove,
+          fullmove: this.fullmove,
+          lastMove: this.lastMove ? [...this.lastMove] : null,
+          gameOver: this.gameOver,
+          winner: this.winner,
+          historyLen: this.history.length
+        };
+      }
+
+      _restore(s) {
+        this.board = s.board;
+        this.turn = s.turn;
+        this.castling = s.castling;
+        this.enPassant = s.enPassant;
+        this.halfmove = s.halfmove;
+        this.fullmove = s.fullmove;
+        this.lastMove = s.lastMove;
+        this.gameOver = s.gameOver;
+        this.winner = s.winner;
+        while (this.history.length > s.historyLen) this.history.pop();
+        this.selected = null;
+        this.possible = [];
+      }
+
+      getBestMove(depth = 2) {
+        const white = this.turn === 'w';
+        const moves = this.allLegalMoves(white);
+        if (moves.length === 0) return null;
+        moves.sort((a, b) => {
+          const ca = this.board[a.to[0]][a.to[1]] ? 1 : 0;
+          const cb = this.board[b.to[0]][b.to[1]] ? 1 : 0;
+          return cb - ca;
+        });
+        let best = null;
+        let bestScore = white ? -Infinity : Infinity;
+        for (const m of moves) {
+          const promo = (this.board[m.from[0]][m.from[1]].toUpperCase() === 'P' && (m.to[0] === 0 || m.to[0] === 7)) ? 'q' : null;
+          const snap = this._snapshot();
+          this.makeMove(m.from[0], m.from[1], m.to[0], m.to[1], promo);
+          const score = this.minimax(depth - 1, -Infinity, Infinity, !white);
+          this._restore(snap);
+          if (white) {
+            if (score > bestScore) { bestScore = score; best = m; }
+          } else {
+            if (score < bestScore) { bestScore = score; best = m; }
+          }
+        }
+        return best;
+      }
+
+      toAlgebraic(fr, fc, tr, tc, piece, capture, promotion) {
+        const files = 'abcdefgh';
+        const type = piece.toUpperCase();
+        let s = '';
+        if (type === 'K' && Math.abs(tc - fc) === 2) return tc > fc ? 'O-O' : 'O-O-O';
+        if (type !== 'P') s += type;
+        if (capture || (type === 'P' && fc !== tc)) {
+          if (type === 'P') s += files[fc];
+          s += 'x';
+        }
+        s += files[tc] + (8 - tr);
+        if (promotion) s += '=' + promotion.toUpperCase();
+        return s;
+      }
+    }
+
+    const game = new Chess();
+    let flipped = false;
+    let pendingPromotion = null;
+    let vsAI = true;
+    let aiThinking = false;
+
+    const boardEl = document.getElementById('board');
+    const statusEl = document.getElementById('status');
+    const movesEl = document.getElementById('moves');
+    const promoEl = document.getElementById('promotion');
+
+    function render() {
+      boardEl.innerHTML = '';
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const displayR = flipped ? 7 - r : r;
+          const displayC = flipped ? 7 - c : c;
+          const sq = document.createElement('div');
+          sq.className = 'square ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
+          sq.dataset.r = displayR;
+          sq.dataset.c = displayC;
+
+          if (game.lastMove) {
+            const [fr, fc, tr, tc] = game.lastMove;
+            if ((displayR === fr && displayC === fc) || (displayR === tr && displayC === tc)) sq.classList.add('last-move');
+          }
+          if (game.selected && game.selected[0] === displayR && game.selected[1] === displayC) sq.classList.add('selected');
+          if (game.possible.some(([pr, pc]) => pr === displayR && pc === displayC)) {
+            sq.classList.add('possible');
+            if (game.board[displayR][displayC]) sq.classList.add('has-piece');
+          }
+          const kingPos = game.findKing(game.turn === 'w');
+          if (kingPos && kingPos[0] === displayR && kingPos[1] === displayC && game.isInCheck(game.turn === 'w')) {
+            sq.classList.add('in-check');
+          }
+          const p = game.board[displayR][displayC];
+          if (p) {
+            const wrap = document.createElement('div');
+            wrap.innerHTML = pieceSVG(p);
+            sq.appendChild(wrap.firstChild);
+          }
+          if ((!flipped && r === 7) || (flipped && r === 0)) {
+            const label = document.createElement('span');
+            label.className = 'coords file-label';
+            label.textContent = 'abcdefgh'[displayC];
+            sq.appendChild(label);
+          }
+          if ((!flipped && c === 0) || (flipped && c === 7)) {
+            const label = document.createElement('span');
+            label.className = 'coords rank-label';
+            label.textContent = 8 - displayR;
+            sq.appendChild(label);
+          }
+          sq.addEventListener('click', () => onSquareClick(displayR, displayC));
+          boardEl.appendChild(sq);
+        }
+      }
+      updateStatus();
+      updateHistory();
+    }
+
+    function updateStatus() {
+      statusEl.className = 'status';
+      if (aiThinking) {
+        statusEl.classList.add('thinking');
+        statusEl.textContent = 'AIが考え中…';
+        return;
+      }
+      if (game.gameOver) {
+        statusEl.classList.add('mate');
+        if (game.winner === '引き分け') statusEl.textContent = 'ステイルメイト – 引き分け';
+        else statusEl.textContent = 'チェックメイト！ ' + game.winner + 'の勝ち';
+      } else {
+        const white = game.turn === 'w';
+        statusEl.classList.add(white ? 'white-turn' : 'black-turn');
+        let text = white ? '白の番です' : '黒の番です';
+        if (vsAI && !white) text = 'AI（黒）の番';
+        if (game.isInCheck(white)) {
+          statusEl.classList.add('check');
+          text += ' – チェック！';
+        }
+        statusEl.textContent = text;
+      }
+    }
+
+    function updateHistory() {
+      if (game.history.length === 0) {
+        movesEl.textContent = 'まだ手がありません';
+        return;
+      }
+      const lines = [];
+      for (let i = 0; i < game.history.length; i++) {
+        const h = game.history[i];
+        const m = h.move;
+        const note = game.toAlgebraic(m.fr, m.fc, m.tr, m.tc, m.p, m.capture, m.promotion);
+        if (i % 2 === 0) lines.push((Math.floor(i / 2) + 1) + '. ' + note);
+        else lines[lines.length - 1] += ' ' + note;
+      }
+      movesEl.textContent = lines.join('  ');
+    }
+
+    function onSquareClick(r, c) {
+      if (game.gameOver || aiThinking) return;
+      if (pendingPromotion) return;
+      if (vsAI && game.turn === 'b') return;
+
+      const p = game.board[r][c];
+      const isOwn = p && ((game.turn === 'w' && game.isWhite(p)) || (game.turn === 'b' && game.isBlack(p)));
+
+      if (game.selected) {
+        const [sr, sc] = game.selected;
+        if (sr === r && sc === c) {
+          game.selected = null;
+          game.possible = [];
+          render();
+          return;
+        }
+        if (game.possible.some(([pr, pc]) => pr === r && pc === c)) {
+          const piece = game.board[sr][sc];
+          if (piece.toUpperCase() === 'P' && (r === 0 || r === 7)) {
+            pendingPromotion = { fr: sr, fc: sc, tr: r, tc: c };
+            showPromotion(game.isWhite(piece));
+            return;
+          }
+          game.makeMove(sr, sc, r, c);
+          render();
+          maybeAIMove();
+          return;
+        }
+      }
+
+      if (isOwn) {
+        game.selected = [r, c];
+        game.possible = game.legalMoves(r, c);
+        render();
+      } else {
+        game.selected = null;
+        game.possible = [];
+        render();
+      }
+    }
+
+    function showPromotion(white) {
+      promoEl.innerHTML = '';
+      promoEl.classList.add('show');
+      const pieces = ['q', 'r', 'b', 'n'];
+      pieces.forEach(code => {
+        const btn = document.createElement('button');
+        const p = white ? code.toUpperCase() : code;
+        btn.innerHTML = pieceSVG(p);
+        btn.addEventListener('click', () => {
+          if (!pendingPromotion) return;
+          const { fr, fc, tr, tc } = pendingPromotion;
+          game.makeMove(fr, fc, tr, tc, code);
+          pendingPromotion = null;
+          promoEl.classList.remove('show');
+          render();
+          maybeAIMove();
+        });
+        promoEl.appendChild(btn);
+      });
+    }
+
+    function maybeAIMove() {
+      if (!vsAI || game.gameOver || game.turn !== 'b') return;
+      aiThinking = true;
+      updateStatus();
+      setTimeout(() => {
+        const best = game.getBestMove(2);
+        if (best) {
+          const promo = (game.board[best.from[0]][best.from[1]].toUpperCase() === 'P' && (best.to[0] === 0 || best.to[0] === 7)) ? 'q' : null;
+          game.makeMove(best.from[0], best.from[1], best.to[0], best.to[1], promo);
+        }
+        aiThinking = false;
+        render();
+      }, 200);
+    }
+
+    document.getElementById('btn-mode-ai').addEventListener('click', () => {
+      vsAI = true;
+      document.getElementById('btn-mode-ai').classList.add('active');
+      document.getElementById('btn-mode-2p').classList.remove('active');
+      game.reset(); pendingPromotion = null; promoEl.classList.remove('show'); aiThinking = false; flipped = false; render();
+    });
+
+    document.getElementById('btn-mode-2p').addEventListener('click', () => {
+      vsAI = false;
+      document.getElementById('btn-mode-2p').classList.add('active');
+      document.getElementById('btn-mode-ai').classList.remove('active');
+      game.reset(); pendingPromotion = null; promoEl.classList.remove('show'); aiThinking = false; render();
+    });
+
+    document.getElementById('btn-new').addEventListener('click', () => {
+      if (confirm('新しい対局を始めますか？')) {
+        game.reset(); pendingPromotion = null; promoEl.classList.remove('show'); aiThinking = false; render();
+      }
+    });
+
+    document.getElementById('btn-undo').addEventListener('click', () => {
+      if (aiThinking) return;
+      if (vsAI) {
+        game.undo();
+        if (game.turn === 'b') game.undo();
+      } else {
+        game.undo();
+      }
+      render();
+    });
+
+    document.getElementById('btn-flip').addEventListener('click', () => {
+      flipped = !flipped;
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
